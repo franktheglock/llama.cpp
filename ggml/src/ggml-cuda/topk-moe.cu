@@ -1,5 +1,6 @@
 #include "ggml-cuda/common.cuh"
 #include "ggml.h"
+#include "minicpm5-fused.cuh"
 #include "topk-moe.cuh"
 
 #include <cmath>
@@ -410,6 +411,10 @@ static void launch_topk_moe_cuda(ggml_backend_cuda_context & ctx,
             ggml_cuda_kernel_launch(topk_moe_cuda<128, has_bias>, launch_params,
                 logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
             break;
+        case 160: // MiniCPM5 MoE
+            ggml_cuda_kernel_launch(topk_moe_cuda<160, has_bias>, launch_params,
+                logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
+            break;
         case 256:
             ggml_cuda_kernel_launch(topk_moe_cuda<256, has_bias>, launch_params,
                 logits, weights, ids, bias, n_rows, n_expert_used, clamp_val, scale_val, config);
@@ -497,7 +502,14 @@ bool ggml_cuda_should_use_topk_moe(const ggml_tensor * gating_op,
     // must match an instantiation of launch_topk_moe_cuda: a power of 2 up to 512,
     // or one of the non-power-of-2 expert counts of supported models
     const int n_expert = ids->nb[1] / ids->nb[0];
-    if (((n_expert & (n_expert - 1)) != 0 || n_expert > 512) && n_expert != 288 && n_expert != 384 && n_expert != 576) {
+    static const bool topk_enabled = []() {
+        const char * e = getenv("GGML_CUDA_MINICPM5_TOPK");
+        return !(e && strcmp(e, "0") == 0);
+    }();
+    if (n_expert == 160 && (!ggml_cuda_minicpm5_fused_enabled() || !topk_enabled)) {
+        return false;
+    }
+    if (((n_expert & (n_expert - 1)) != 0 || n_expert > 512) && n_expert != 160 && n_expert != 288 && n_expert != 384 && n_expert != 576) {
         return false;
     }
 
