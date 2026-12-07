@@ -43,6 +43,24 @@ static __device__ __forceinline__ void dequantize_q2_0(const void * vx, const in
     v.y = (c1 - 1) * d;
 }
 
+static __device__ __forceinline__ void dequantize_tq2_0(const void * vx, const int64_t ib, const int iqs, float2 & v){
+    const block_tq2_0 * x = (const block_tq2_0 *) vx;
+
+    const float d = x[ib].d;
+
+    // element n = (n/128)*128 + l*32 + m with l = (n%128)/32, m = n%32
+    const int j = (iqs / 128)*32;
+    const int l = (iqs % 128) / 32;
+    const int m = iqs % 32;
+
+    // iqs is even, so m and m + 1 stay in the same 32-element group
+    const int q0 = (x[ib].qs[j + m + 0] >> (2*l)) & 0x3;
+    const int q1 = (x[ib].qs[j + m + 1] >> (2*l)) & 0x3;
+
+    v.x = (q0 - 1) * d;
+    v.y = (q1 - 1) * d;
+}
+
 static __device__ __forceinline__ void dequantize_q4_0(const void * vx, const int64_t ib, const int iqs, float2 & v){
     const block_q4_0 * x = (const block_q4_0 *) vx;
 

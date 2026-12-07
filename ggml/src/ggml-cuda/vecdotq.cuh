@@ -763,6 +763,37 @@ static __device__ __forceinline__ float vec_dot_q2_0_q8_1(
     return d2 * d8 * sumi;
 }
 
+#define VDR_TQ2_0_Q8_1_MMVQ 1
+
+// Ternary TQ2_0: value = (q - 1)*d, one scale per 256-element block.
+// Element n of the block is (iqs/4)*128 + (iqs%4)*32 + m, so chunk iqs lines up with q8_1 block iqs.
+static __device__ __forceinline__ float vec_dot_tq2_0_q8_1(
+    const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
+
+    const block_tq2_0 * bq = (const block_tq2_0 *) vbq + kbx;
+
+    const uint8_t * qs = bq->qs + (iqs >> 2)*32;
+    const int      sh = (iqs & 3)*2;
+
+    const block_q8_1 * y = bq8_1 + iqs;
+
+    int sumi = 0;
+#pragma unroll
+    for (int m = 0; m < 8; ++m) {
+        // block_tq2_0 is 66 bytes, so qs is only 2-byte aligned
+        const int v = (get_int_b2(qs, m) >> sh) & 0x03030303;
+        const int u = get_int_b4(y->qs, m);
+        sumi = ggml_cuda_dp4a(u, v, sumi);
+    }
+
+    const float d  = __half2float(bq->d);
+    const float d8 = __low2float(y->ds);
+    const float s8 = __high2float(y->ds);
+
+    // sum((q - 1)*a) = d8*sum(q*a) - sum(a), and block_q8_1.s is sum(a) already
+    return d * (d8*sumi - s8);
+}
+
 static __device__ __forceinline__ float vec_dot_q4_0_q8_1(
     const void * __restrict__ vbq, const block_q8_1 * __restrict__ bq8_1, const int & kbx, const int & iqs) {
 
